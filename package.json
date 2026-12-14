@@ -1,0 +1,9 @@
+{
+  "name": "playpaldk",
+  "version": "0.1.0",
+  "private": true,
+  "main": "server.js",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "express": "^4.19.2", "jsonwebtoken": "^9.0.2", "pg": "^8.11.5" }
+}

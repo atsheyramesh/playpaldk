@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PlaypalDk</title>
+<style>
+body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;background:#f3f6fb;color:#0e1a33}
+header{background:#1b4db1;color:#fff;padding:14px 20px;display:flex;justify-content:space-between;align-items:center}
+main{max-width:760px;margin:0 auto;padding:20px}
+button{background:#0e2a63;color:#fff;border:0;border-radius:8px;padding:9px 14px;cursor:pointer;font:inherit;margin:0 6px 8px 0}
+button.alt{background:#fff;color:#0e2a63;border:2px solid #0e2a63}button.on{background:#1b4db1}
+input,select,textarea{font:inherit;padding:9px;border:2px solid #0e2a63;border-radius:8px;width:100%;margin:4px 0 12px;box-sizing:border-box;background:#fff}
+.card{background:#fff;border-radius:10px;padding:14px;margin-bottom:12px;border:1px solid #d5ddee}
+.muted{color:#4a5878;font-size:.9rem}.err{color:#b00020}.row{display:flex;gap:12px}.row>*{flex:1}
+label.c{display:flex;gap:8px;align-items:center;font-weight:400}label.c input{width:auto;margin:0}
+:focus-visible{outline:3px solid #e6f23a;outline-offset:2px}
+</style></head><body>
+<header><b>PlaypalDk</b><span id="who"></span></header><main id="app"></main>
+<script>
+let token=localStorage.getItem('t'),tab='feed',mode='login',MY={};
+const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=d=>new Date(d).toLocaleString('en-GB',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+const SP=['football','padel','badminton'],LV=['beginner','intermediate','advanced'];
+const opts=(a,all)=>(all?'<option value="">'+all+'</option>':'')+a.map(x=>`<option>${x}</option>`).join('');
+async function api(p,m='GET',b){const r=await fetch('/api/'+p,{method:m,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok){if(r.status===401&&token){logout();}throw new Error(j.error||'Something went wrong')}return j}
+const say=m=>{const e=$('msg');if(e)e.textContent=m||''};
+const run=f=>async(...a)=>{try{say();await f(...a)}catch(e){say(e.message)}};
+function logout(){localStorage.removeItem('t');token=null;start()}
+async function start(){
+  if(!token){$('who').innerHTML='';return authView()}
+  MY=await api('me');$('who').innerHTML=`${esc(MY.name)} <button class="alt" onclick="logout()">Log out</button>`;go(tab)}
+function authView(){const s=mode==='signup';$('app').innerHTML=`<div class="card"><h2>${s?'Create account':'Log in'}</h2><div id="msg" class="err"></div>
+ ${s?'<label>Name<input id="name"></label>':''}<label>Phone number<input id="phone" inputmode="tel"></label>
+ <label>Password${s?' (8+ characters)':''}<input id="pw" type="password"></label>
+ ${s?'<label>Date of birth<input id="dob" type="date"></label><label>City or area<input id="city" placeholder="e.g. Frederiksberg"></label><p class="muted">You must be 15 or older. Others only see your age group.</p>':''}
+ <button onclick="submitAuth()">${s?'Sign up':'Log in'}</button><button class="alt" onclick="mode='${s?'login':'signup'}';authView()">${s?'I have an account':'Create account'}</button></div>`}
+const submitAuth=run(async()=>{const s=mode==='signup',v=i=>$(i)?.value;
+  const r=await api(s?'signup':'login','POST',{name:v('name'),phone:v('phone'),password:v('pw'),dob:v('dob'),city:v('city')});
+  token=r.token;localStorage.setItem('t',token);start()});
+function go(t){tab=t;const T=[['feed','Find games'],['post','Post a challenge'],['mine','My games'],['friends','Friends'],['teams','Teams']];
+  $('app').innerHTML=`<nav>${T.map(([k,l])=>`<button class="${k===t?'on':'alt'}" onclick="go('${k}')">${l}</button>`).join('')}</nav><div id="msg" class="err"></div><div id="view"></div>`;
+  ({feed,post,mine,friends,teams})[t]().catch(e=>say(e.message))}
+async function feed(){$('view').innerHTML=`<div class="row"><select id="fs" onchange="loadFeed()">${opts(SP,'All sports')}</select><input id="fc" placeholder="Area" oninput="loadFeed()"></div><div id="list"></div>`;loadFeed()}
+const loadFeed=run(async()=>{const l=await api(`challenges?sport=${$('fs').value}&city=${encodeURIComponent($('fc').value)}`);
+  $('list').innerHTML=l.length?l.map(c=>`<div class="card"><b>${esc(c.sport)}${c.format?' · '+esc(c.format):''}</b> · ${fmt(c.starts_at)}<br>${esc(c.location)}, ${esc(c.city)}<br>
+  <span class="muted">${c.kind==='team'?'Team '+esc(c.team_name)+' wants an opposing team':esc(c.poster_name)+' needs '+c.needed+' player(s)'} · ages ${c.age_min}-${c.age_max}${c.level?' · '+c.level:''}</span>${c.note?'<br>'+esc(c.note):''}<br>
+  ${c.my_status?`<span class="muted">Your response: ${c.my_status}</span>`:`<button onclick="respond(${c.id},'${c.kind}','${c.sport}')">${c.kind==='team'?'Accept for my team':'I’m in'}</button>`}</div>`).join(''):'<p class="muted">No open games match. Post a challenge to get things started.</p>'});
+const respond=run(async(id,kind,sport)=>{let body={};
+  if(kind==='team'){const t=(await api('teams')).find(x=>x.sport===sport&&x.captain===MY.id);if(!t)throw new Error('Create a team for '+sport+' first.');body={team_id:t.id}}
+  await api(`challenges/${id}/respond`,'POST',body);loadFeed()});
+async function post(){const ts=await api('teams');$('view').innerHTML=`<div class="card"><label>Looking for<select id="k"><option value="individual">Individual players</option><option value="team">An opposing team</option></select></label>
+ <div class="row"><label>Sport<select id="s">${opts(SP)}</select></label><label>Format<input id="f" placeholder="e.g. 5-a-side, doubles"></label></div>
+ <label>Your team (for team challenges)<select id="t">${ts.filter(t=>t.captain===MY.id).map(t=>`<option value="${t.id}">${esc(t.name)} (${t.sport})</option>`).join('')||'<option value="">No team yet</option>'}</select></label>
+ <label>Date and time<input id="d" type="datetime-local"></label><label>Venue or address<input id="l"></label><label>Area<input id="c" value="${esc(MY.city)}"></label>
+ <div class="row"><label>Min age<input id="a1" type="number" min="15" value="18"></label><label>Max age<input id="a2" type="number" value="99"></label><label>Players needed<input id="n" type="number" min="1" value="1"></label></div>
+ <label>Level<select id="lv">${opts(LV,'Any')}</select></label><label>Note<textarea id="note"></textarea></label><button onclick="send()">Post challenge</button></div>`}
+const send=run(async()=>{const v=i=>$(i).value;await api('challenges','POST',{kind:v('k'),sport:v('s'),format:v('f'),team_id:v('t'),starts_at:v('d')?new Date(v('d')).toISOString():'',location:v('l'),city:v('c'),age_min:v('a1'),age_max:v('a2'),needed:v('n'),level:v('lv'),note:v('note')});go('mine')});
+async function mine(){const m=await api('mine');$('view').innerHTML='<h3>Posted by me</h3>'+(m.posted.map(c=>`<div class="card"><b>${esc(c.sport)}</b> · ${fmt(c.starts_at)} · ${esc(c.location)} <span class="muted">(${c.status})</span><br>
+ ${c.responses.map(r=>`${esc(r.name)} <span class="muted">${r.status}</span> ${r.status==='pending'?`<button onclick="decide(${r.id},true)">Approve</button><button class="alt" onclick="decide(${r.id},false)">Decline</button>`:''}<br>`).join('')||'<span class="muted">No responses yet</span><br>'}
+ ${c.status==='open'?`<button class="alt" onclick="cancelC(${c.id})">Cancel</button>`:''}</div>`).join('')||'<p class="muted">Nothing posted yet.</p>')+
+ '<h3>My responses</h3>'+(m.responded.map(r=>`<div class="card"><b>${esc(r.sport)}</b> · ${fmt(r.starts_at)} · ${esc(r.location)} <span class="muted">(${r.status})</span></div>`).join('')||'<p class="muted">None yet.</p>')}
+const decide=run(async(id,a)=>{await api(`responses/${id}/decide`,'POST',{approve:a});mine()});
+const cancelC=run(async id=>{await api(`challenges/${id}/cancel`,'POST');mine()});
+async function friends(){const f=await api('friends');$('view').innerHTML=`<div class="card"><label>Add a friend by phone number<input id="fp" inputmode="tel"></label><button onclick="addF()">Send request</button></div>`+
+ f.map(x=>`<div class="card">${esc(x.name)} <span class="muted">${esc(x.city)} · age group ${x.band} · ${x.status}</span> ${x.incoming?`<button onclick="accF(${x.id})">Accept</button>`:''}</div>`).join('')}
+const addF=run(async()=>{await api('friends','POST',{phone:$('fp').value});friends()});
+const accF=run(async id=>{await api(`friends/${id}/accept`,'POST');friends()});
+async function teams(){const [t,f]=await Promise.all([api('teams'),api('friends')]);const fr=f.filter(x=>x.status==='accepted');
+ $('view').innerHTML=`<div class="card"><label>Team name<input id="tn"></label><label>Sport<select id="ts">${opts(SP)}</select></label><b>Invite friends</b><br>
+ ${fr.map(x=>`<label class="c"><input type="checkbox" value="${x.id}" class="tm"> ${esc(x.name)} <span class="muted">(${x.band})</span></label>`).join('')||'<span class="muted">Add friends first.</span>'}<br><button onclick="mkTeam()">Create team</button></div>`+
+ t.map(x=>`<div class="card"><b>${esc(x.name)}</b> · ${x.sport}<br><span class="muted">${x.members.map(m=>esc(m.name)+(m.status==='invited'?' (invited)':'')).join(', ')} · ages ${x.age_min}-${x.age_max}</span>
+ ${x.my_status==='invited'?`<br><button onclick="accT(${x.id})">Join team</button>`:''}</div>`).join('')}
+const mkTeam=run(async()=>{await api('teams','POST',{name:$('tn').value,sport:$('ts').value,members:[...document.querySelectorAll('.tm:checked')].map(i=>i.value)});teams()});
+const accT=run(async id=>{await api(`teams/${id}/accept`,'POST');teams()});
+start();
+</script></body></html>
